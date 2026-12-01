@@ -1,0 +1,519 @@
+-- Language: Luau (Roblox Client) | Target: Blue Lock: Rivals (Mobile / Executor)
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local Knit = require(ReplicatedStorage.Packages.Knit)
+local BallService = Knit.GetService("BallService")
+
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+
+-- Estado das habilidades e cooldowns
+local State = {
+    Active = false,
+    Variant = "GyroNova",
+    Busy = false,
+    Cooldowns = {
+        SuiKick = 5,
+        BlitzRush = 4,
+        WildShot = 5,
+        QuickShift = 3,
+        GyroNova = 6,
+        RoyalRelay = 5,
+        PredatorSnatch = 5,
+    },
+    LastUsed = {
+        SuiKick = 0,
+        BlitzRush = 0,
+        WildShot = 0,
+        QuickShift = 0,
+        GyroNova = 0,
+        RoyalRelay = 0,
+        PredatorSnatch = 0,
+    },
+    Connections = {},
+    CreatedButtons = {},
+}
+
+-- Carregamento de Animações e Sons
+local AnimIds = {
+    SuiKick = "rbxassetid://133213936644960",
+    BlitzRush = "rbxassetid://118398458393139",
+    WildShot = "rbxassetid://76950247429784",
+    QuickShift = "rbxassetid://92816903497495",
+    GyroNova = "rbxassetid://121503438555116",
+    RoyalRelay = "rbxassetid://84377108321213",
+    PredatorSnatch = "rbxassetid://83474010887370",
+}
+
+local SoundIds = {
+    SuiKick = "rbxassetid://9119594880",
+    BlitzRush = "rbxassetid://156572165",
+    WildShot = "rbxassetid://5989939664",
+    QuickShift = "rbxassetid://86189574144865",
+    GyroNova = "rbxassetid://6874043782",
+    BangDrive = "rbxassetid://7970264045",
+    RoyalRelay = "rbxassetid://7514417921",
+    PredatorSnatch = "rbxassetid://116704562284891",
+}
+
+local Tracks = {}
+local Sounds = {}
+
+local function LoadCharacterAssets(char)
+    Character = char
+    Humanoid = char:WaitForChild("Humanoid")
+    HumanoidRootPart = char:WaitForChild("HumanoidRootPart")
+
+    for name, id in pairs(AnimIds) do
+        local anim = Instance.new("Animation")
+        anim.AnimationId = id
+        local track = Humanoid:LoadAnimation(anim)
+        track.Looped = false
+        Tracks[name] = track
+    end
+
+    for name, id in pairs(SoundIds) do
+        if Sounds[name] then
+            Sounds[name]:Destroy()
+        end
+        local snd = Instance.new("Sound")
+        snd.SoundId = id
+        snd.Volume = 4
+        snd.Parent = HumanoidRootPart
+        Sounds[name] = snd
+    end
+end
+
+LoadCharacterAssets(Character)
+table.insert(State.Connections, LocalPlayer.CharacterAdded:Connect(LoadCharacterAssets))
+
+-- Utilitários
+local function Notify(title, text, duration)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text,
+            Duration = duration or 3,
+        })
+    end)
+end
+
+local function GetBall()
+    local football = workspace:FindFirstChild("Football")
+    if football then
+        local anims = football:FindFirstChild("BallAnims")
+        if anims and anims:FindFirstChild("BALL") then
+            return anims.BALL
+        end
+        if football:FindFirstChild("BALL") then
+            return football.BALL
+        end
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Character and plr.Character:FindFirstChild("BALL") then
+            return plr.Character.BALL
+        end
+    end
+    return nil
+end
+
+local function ApplyImpulse(targetPart, offset, duration, maxForce)
+    local att0 = Instance.new("Attachment", targetPart)
+    local att1 = Instance.new("Attachment", workspace.Terrain)
+    att1.Position = targetPart.Position + offset
+
+    local align = Instance.new("AlignPosition")
+    align.MaxForce = maxForce or 15000
+    align.Responsiveness = 200
+    align.Attachment0 = att0
+    align.Attachment1 = att1
+    align.Parent = targetPart
+
+    task.delay(duration or 0.35, function()
+        if align then align:Destroy() end
+        if att0 then att0:Destroy() end
+        if att1 then att1:Destroy() end
+    end)
+end
+
+-- Habilidades do Estilo Ronaldo
+local Abilities = {}
+
+function Abilities.SuiKick()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.SuiKick < State.Cooldowns.SuiKick then return end
+    State.LastUsed.SuiKick = now
+    State.Busy = true
+
+    if Tracks.SuiKick then Tracks.SuiKick:Play() end
+    if Sounds.SuiKick then Sounds.SuiKick:Play() end
+
+    ApplyImpulse(HumanoidRootPart, Vector3.new(0, 13, 0), 0.6, 12000)
+    task.wait(0.2)
+    pcall(function() BallService.RE.Shoot:FireServer(50) end)
+
+    task.delay(0.6, function()
+        State.Busy = false
+    end)
+end
+
+function Abilities.BlitzRush()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.BlitzRush < State.Cooldowns.BlitzRush then return end
+    State.LastUsed.BlitzRush = now
+
+    if Tracks.BlitzRush then Tracks.BlitzRush:Play() end
+    if Sounds.BlitzRush then Sounds.BlitzRush:Play() end
+
+    local ball = GetBall()
+    local dir = HumanoidRootPart.CFrame.LookVector * 25
+    if ball and (ball.Position - HumanoidRootPart.Position).Magnitude <= 35 then
+        dir = (ball.Position - HumanoidRootPart.Position).Unit * 25
+    end
+
+    ApplyImpulse(HumanoidRootPart, dir, 0.3, 20000)
+    pcall(function() BallService.RE.Slide:FireServer() end)
+end
+
+function Abilities.WildShot()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.WildShot < State.Cooldowns.WildShot then return end
+    State.LastUsed.WildShot = now
+
+    if Tracks.WildShot then Tracks.WildShot:Play() end
+    if Sounds.WildShot then Sounds.WildShot:Play() end
+    pcall(function() BallService.RE.Shoot:FireServer(55) end)
+end
+
+function Abilities.QuickShift()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.QuickShift < State.Cooldowns.QuickShift then return end
+    State.LastUsed.QuickShift = now
+
+    if Tracks.QuickShift then Tracks.QuickShift:Play() end
+    if Sounds.QuickShift then Sounds.QuickShift:Play() end
+    ApplyImpulse(HumanoidRootPart, HumanoidRootPart.CFrame.LookVector * 20, 0.25, 18000)
+end
+
+function Abilities.GyroNova()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.GyroNova < State.Cooldowns.GyroNova then return end
+    State.LastUsed.GyroNova = now
+
+    if Tracks.GyroNova then Tracks.GyroNova:Play() end
+    if State.Variant == "BangDrive" then
+        if Sounds.BangDrive then Sounds.BangDrive:Play() end
+        ApplyImpulse(HumanoidRootPart, Vector3.new(0, 26, 0), 0.5, 12000)
+    else
+        if Sounds.GyroNova then Sounds.GyroNova:Play() end
+        ApplyImpulse(HumanoidRootPart, Vector3.new(0, 28, 0), 0.5, 12000)
+    end
+    pcall(function() BallService.RE.Shoot:FireServer(55) end)
+end
+
+function Abilities.RoyalRelay()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.RoyalRelay < State.Cooldowns.RoyalRelay then return end
+    State.LastUsed.RoyalRelay = now
+
+    if Tracks.RoyalRelay then Tracks.RoyalRelay:Play() end
+    if Sounds.RoyalRelay then Sounds.RoyalRelay:Play() end
+    pcall(function() BallService.RE.Shoot:FireServer(50) end)
+end
+
+function Abilities.PredatorSnatch()
+    if not State.Active or State.Busy then return end
+    local now = tick()
+    if now - State.LastUsed.PredatorSnatch < State.Cooldowns.PredatorSnatch then return end
+    State.LastUsed.PredatorSnatch = now
+
+    local nearestRoot = nil
+    local minDist = 50
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Team ~= LocalPlayer.Team and plr.Character then
+            local root = plr.Character:FindFirstChild("HumanoidRootPart")
+            if root then
+                local dist = (root.Position - HumanoidRootPart.Position).Magnitude
+                if dist < minDist then
+                    minDist = dist
+                    nearestRoot = root
+                end
+            end
+        end
+    end
+
+    if nearestRoot then
+        if Tracks.PredatorSnatch then Tracks.PredatorSnatch:Play() end
+        if Sounds.PredatorSnatch then Sounds.PredatorSnatch:Play() end
+        ApplyImpulse(HumanoidRootPart, nearestRoot.Position - HumanoidRootPart.Position, 0.35, 35000)
+        task.delay(0.25, function()
+            pcall(function() BallService.RE.Slide:FireServer() end)
+        end)
+    else
+        Notify("Predator Snatch", "Nenhum adversário no alcance.", 2)
+    end
+end
+
+-- Criação dos botões na barra do jogo e atualização visual do estilo
+local function SetupGameAbilities()
+    local inGameUI = PlayerGui:FindFirstChild("InGameUI")
+    if not inGameUI then return end
+    local abilitiesBar = inGameUI:FindFirstChild("Bottom") and inGameUI.Bottom:FindFirstChild("Abilities")
+    local template = abilitiesBar and abilitiesBar:FindFirstChild("1")
+    if not template then return end
+
+    local buttonConfigs = {
+        { Name = "SuiKickButton", Order = 1, Key = "R", Label = "Sui Kick", Fn = Abilities.SuiKick },
+        { Name = "BlitzRushButton", Order = 2, Key = "T", Label = "Blitz Rush", Fn = Abilities.BlitzRush },
+        { Name = "WildShotButton", Order = 3, Key = "Z", Label = "Wild Shot", Fn = Abilities.WildShot },
+        { Name = "QuickShiftButton", Order = 4, Key = "Y", Label = "Quick Shift", Fn = Abilities.QuickShift },
+        { Name = "PredatorSnatchButton", Order = 5, Key = "1", Label = "Predator Snatch", Fn = Abilities.PredatorSnatch },
+        { Name = "RoyalRelayButton", Order = 6, Key = "2", Label = "Royal Relay", Fn = Abilities.RoyalRelay },
+        { Name = "GyroNovaButton", Order = 7, Key = "3", Label = "Gyro Nova", Fn = Abilities.GyroNova },
+    }
+
+    for _, cfg in ipairs(buttonConfigs) do
+        local existing = abilitiesBar:FindFirstChild(cfg.Name)
+        if existing then existing:Destroy() end
+
+        local btn = template:Clone()
+        btn.Name = cfg.Name
+        btn.LayoutOrder = cfg.Order
+        if btn:FindFirstChild("Keybind") then btn.Keybind.Text = cfg.Key end
+        if btn:FindFirstChild("Timer") then btn.Timer.Text = cfg.Label end
+        if btn:FindFirstChild("ActualTimer") then btn.ActualTimer.Text = "" end
+        if btn:FindFirstChild("Cooldown") then btn.Cooldown:Destroy() end
+        btn.Visible = true
+        btn.Parent = abilitiesBar
+
+        btn.Activated:Connect(cfg.Fn)
+        table.insert(State.CreatedButtons, btn)
+    end
+end
+
+local function ApplyStyleUI()
+    local styleGui = PlayerGui:FindFirstChild("Style")
+    if not styleGui then return end
+    local bg = styleGui:FindFirstChild("BG")
+    if not bg then return end
+
+    if bg:FindFirstChild("StyleTxt") then
+        bg.StyleTxt.Text = "Ronaldo"
+        bg.StyleTxt.TextColor3 = Color3.fromRGB(255, 45, 45)
+    end
+    if bg:FindFirstChild("Desc") then
+        bg.Desc.Text = "Suiii — Estilo Ronaldo Ativo"
+        bg.Desc.TextColor3 = Color3.fromRGB(255, 45, 45)
+    end
+    local slots = bg:FindFirstChild("Slots") and bg.Slots:FindFirstChild("ScrollingFrame")
+    local slot1 = slots and slots:FindFirstChild("Slot1")
+    if slot1 then
+        local lbl = slot1:FindFirstChild("TextLabel") or slot1:FindFirstChild("Text")
+        if lbl then
+            lbl.Text = "Ronaldo"
+            lbl.TextColor3 = Color3.fromRGB(255, 45, 45)
+        end
+    end
+end
+
+-- Limpeza completa (Reverse)
+local function CleanupAll()
+    State.Active = false
+    for _, btn in ipairs(State.CreatedButtons) do
+        if btn and btn.Parent then btn:Destroy() end
+    end
+    table.clear(State.CreatedButtons)
+
+    for _, conn in ipairs(State.Connections) do
+        if conn.Connected then conn:Disconnect() end
+    end
+    table.clear(State.Connections)
+
+    local oldGui = PlayerGui:FindFirstChild("RonaldoActivatorGui")
+    if oldGui then oldGui:Destroy() end
+end
+
+-- Atalhos de Teclado
+table.insert(State.Connections, UserInputService.InputBegan:Connect(function(input, gp)
+    if gp or not State.Active then return end
+    if input.KeyCode == Enum.KeyCode.R then Abilities.SuiKick()
+    elseif input.KeyCode == Enum.KeyCode.T then Abilities.BlitzRush()
+    elseif input.KeyCode == Enum.KeyCode.Z then Abilities.WildShot()
+    elseif input.KeyCode == Enum.KeyCode.Y then Abilities.QuickShift()
+    elseif input.KeyCode == Enum.KeyCode.One then Abilities.PredatorSnatch()
+    elseif input.KeyCode == Enum.KeyCode.Two then Abilities.RoyalRelay()
+    elseif input.KeyCode == Enum.KeyCode.Three then Abilities.GyroNova()
+    elseif input.KeyCode == Enum.KeyCode.Zero then
+        State.Variant = (State.Variant == "GyroNova") and "BangDrive" or "GyroNova"
+        Notify("Variante Alterada", "Modo atual: " .. State.Variant, 2)
+    end
+end))
+
+-- Interface de Ativação do Estilo (Dark Mode + Neon + Arrastável)
+local function BuildActivatorUI()
+    local existing = PlayerGui:FindFirstChild("RonaldoActivatorGui")
+    if existing then existing:Destroy() end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "RonaldoActivatorGui"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.Parent = PlayerGui
+
+    -- Botão flutuante para abrir/fechar no celular
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.Name = "FloatingToggle"
+    toggleBtn.Size = UDim2.new(0, 46, 0, 46)
+    toggleBtn.Position = UDim2.new(0, 16, 0.5, -23)
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+    toggleBtn.Text = "CR7"
+    toggleBtn.TextColor3 = Color3.fromRGB(0, 255, 170)
+    toggleBtn.Font = Enum.Font.GothamBlack
+    toggleBtn.TextSize = 14
+    toggleBtn.Parent = gui
+
+    local toggleCorner = Instance.new("UICorner", toggleBtn)
+    toggleCorner.CornerRadius = UDim.new(1, 0)
+    local toggleStroke = Instance.new("UIStroke", toggleBtn)
+    toggleStroke.Color = Color3.fromRGB(0, 255, 170)
+    toggleStroke.Thickness = 2
+
+    -- Painel principal
+    local main = Instance.new("Frame")
+    main.Name = "MainPanel"
+    main.Size = UDim2.new(0, 290, 0, 195)
+    main.Position = UDim2.new(0.5, -145, 0.5, -97)
+    main.BackgroundColor3 = Color3.fromRGB(14, 14, 20)
+    main.BorderSizePixel = 0
+    main.Parent = gui
+
+    local mainCorner = Instance.new("UICorner", main)
+    mainCorner.CornerRadius = UDim.new(0, 14)
+    local mainStroke = Instance.new("UIStroke", main)
+    mainStroke.Color = Color3.fromRGB(170, 0, 255)
+    mainStroke.Thickness = 2
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 32)
+    title.Position = UDim2.new(0, 10, 0, 10)
+    title.BackgroundTransparency = 1
+    title.Text = "RONALDO STYLE HUB"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.Font = Enum.Font.GothamBlack
+    title.TextSize = 17
+    title.Parent = main
+
+    local statusLbl = Instance.new("TextLabel")
+    statusLbl.Size = UDim2.new(1, -20, 0, 24)
+    statusLbl.Position = UDim2.new(0, 10, 0, 44)
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Text = "Status: Aguardando ativação"
+    statusLbl.TextColor3 = Color3.fromRGB(180, 180, 195)
+    statusLbl.Font = Enum.Font.GothamSemibold
+    statusLbl.TextSize = 13
+    statusLbl.Parent = main
+
+    local activateBtn = Instance.new("TextButton")
+    activateBtn.Size = UDim2.new(0.86, 0, 0, 44)
+    activateBtn.Position = UDim2.new(0.07, 0, 0, 78)
+    activateBtn.BackgroundColor3 = Color3.fromRGB(0, 210, 120)
+    activateBtn.Text = "ATIVAR ESTILO"
+    activateBtn.TextColor3 = Color3.fromRGB(10, 15, 12)
+    activateBtn.Font = Enum.Font.GothamBlack
+    activateBtn.TextSize = 15
+    activateBtn.Parent = main
+
+    local actCorner = Instance.new("UICorner", activateBtn)
+    actCorner.CornerRadius = UDim.new(0, 10)
+
+    local variantBtn = Instance.new("TextButton")
+    variantBtn.Size = UDim2.new(0.54, 0, 0, 32)
+    variantBtn.Position = UDim2.new(0.07, 0, 0, 134)
+    variantBtn.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+    variantBtn.Text = "Modo: Gyro Nova"
+    variantBtn.TextColor3 = Color3.fromRGB(0, 230, 255)
+    variantBtn.Font = Enum.Font.GothamBold
+    variantBtn.TextSize = 12
+    variantBtn.Parent = main
+    Instance.new("UICorner", variantBtn).CornerRadius = UDim.new(0, 8)
+
+    local destroyBtn = Instance.new("TextButton")
+    destroyBtn.Size = UDim2.new(0.28, 0, 0, 32)
+    destroyBtn.Position = UDim2.new(0.65, 0, 0, 134)
+    destroyBtn.BackgroundColor3 = Color3.fromRGB(210, 45, 65)
+    destroyBtn.Text = "Fechar"
+    destroyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    destroyBtn.Font = Enum.Font.GothamBold
+    destroyBtn.TextSize = 12
+    destroyBtn.Parent = main
+    Instance.new("UICorner", destroyBtn).CornerRadius = UDim.new(0, 8)
+
+    -- Função para tornar arrastável (Touch e Mouse)
+    local function MakeDraggable(frame)
+        local dragging, dragStart, startPos
+        frame.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                startPos = frame.Position
+            end
+        end)
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end)
+        UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+            end
+        end)
+    end
+
+    MakeDraggable(main)
+    MakeDraggable(toggleBtn)
+
+    toggleBtn.Activated:Connect(function()
+        main.Visible = not main.Visible
+    end)
+
+    activateBtn.Activated:Connect(function()
+        State.Active = true
+        ApplyStyleUI()
+        SetupGameAbilities()
+
+        statusLbl.Text = "Estilo ativado com sucesso!"
+        statusLbl.TextColor3 = Color3.fromRGB(0, 255, 140)
+        activateBtn.Text = "ESTILO ATIVADO"
+        activateBtn.BackgroundColor3 = Color3.fromRGB(35, 160, 95)
+
+        Notify("Sucesso", "Estilo ativado com sucesso!", 4)
+    end)
+
+    variantBtn.Activated:Connect(function()
+        State.Variant = (State.Variant == "GyroNova") and "BangDrive" or "GyroNova"
+        variantBtn.Text = (State.Variant == "GyroNova") and "Modo: Gyro Nova" or "Modo: Bang Drive"
+    end)
+
+    destroyBtn.Activated:Connect(CleanupAll)
+end
+
+BuildActivatorUI()
